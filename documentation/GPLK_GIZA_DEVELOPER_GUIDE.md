@@ -15,6 +15,7 @@ Paths below are relative to the repository root.
 | `plugin/gplk_giza.h` | Device setup, themes, palettes, residual/overlay drawing, viewport conversion and cursor input. |
 | `plugin/gplk_x11_resize.h` | Optional X11 resize observer, idle-input wakeups and per-device thread/connection cleanup. All Giza calls stay on the main thread. |
 | `plugin/gplk_ui.h` | Bottom jump buttons, right-hand color panel/dropdown, dynamic color-group cache and literal identifiers. |
+| `plugin/gplk_group_style.h` | Dataset-independent marker sources/rules, family matching, marker repertoire and palette-derived categorical colours. |
 | `plugin/gplk_jumps.h` | Concise selector labels, fixed instrumental-correction convention, fit-policy enforcement and guarded toggling. |
 | `plugin/gplk_noise.h` | Read-only access to reconstructed noise signals, availability checks and uncertainties, all in seconds. |
 | `plugin/gplk_overlays.h` | Explicit overlay context, solar-angle geometry, current-unit Shapiro/noise overlays and noise-overlay cycling. |
@@ -168,12 +169,36 @@ their existing geometry.
 
 `GplkColourGroups::rebuild` discovers flags and assigns observation IDs to dynamic
 groups, including missing values. Rebuild after replacing observations; display
-positions are separately mapped through the current `id[]` array. `groupPositions`
-partitions points once per frame so drawing costs O(TOAs + groups), rather than
-rescanning every observation for each flag value. Each group draws its bars and
-points once; no frequency pass precedes categorical coloring. Scratch arrays
-and conversion vectors reuse their allocations. Setup rules retain their legacy
-overplot semantics. Color indices cycle through 2..12 for larger category sets.
+positions are separately mapped through the current `id[]` array. Marker sources
+are arbitrary user-selected flags (including comma-separated tuples and `@site`),
+not a hard-coded list of backend/receiver aliases. First-match glob rules map
+subbands to explicit broad marker families. Missing flags stay identifiable;
+never infer physical bands from rounded TOA frequency or guess PTA semantics.
+
+Categorical styles partition `(colour-group value, marker-family value)` pairs.
+Sort family names and pair keys before assigning the eight symbols and palette
+slots, so reordering observations does not change styles. `styles[style[obs]]`
+owns each TOA's appearance; `group[obs]` still owns its original colour category.
+The legend uses those same styles and expands groups spanning multiple families.
+`groupPositions` partitions points once per frame so drawing costs O(TOAs +
+styles), rather than rescanning every observation for each value. Each style
+draws its bars and points once; no frequency pass precedes categorical coloring.
+Scratch arrays and conversion vectors reuse their allocations. Setup/frequency
+rules retain their configured symbols and legacy overplot semantics.
+
+Categorical colour slots 32..255 avoid dedicated UI/overlay slots 256+. Giza 1.5
+has a finite colour table: do not assume arbitrary indices above its range work.
+`applyStyleColours` starts from the selected palette, extends it with theme-aware
+hue variations and removes quantized RGB duplicates. Reuse colour slots across
+different symbols, but avoid duplicate `(colour, symbol)` pairs until 224 styles
+share one symbol; emit a diagnostic on exhaustion. Palette/theme changes update
+the actual RGB values, not the family assignments. Tests exercise 151 groups,
+224 colours, all modern palette/theme pairs and TOA reordering.
+
+`gplkTextPrompt` is shared native input for spectrum and marker configuration.
+The marker dropdown pages independently of the colour dropdown and the legend.
+Adding/changing marker flags or rules requires rebuilding the style cache; it
+must never alter flags, jump fit selection, residuals or the timing model.
 Flag values are labels, not Giza math strings: `gplkLiteralText` preserves literal
 underscores, braces, carets and backslashes in identifiers. Ellipsis changes
 only the displayed label.

@@ -284,6 +284,8 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
     gplkPalette = GPLK_OCEAN;
     gplkThemeExplicit = gplkPaletteExplicit = false;
     gplkPointScale=1.3f;
+    gplkMarkerMode="@colour"; gplkMarkerRules.clear();
+    gplkMarkerExplicit=gplkMarkerRulesExplicit=false;
     gplkSpectrumMin=gplkSpectrumMax=0;
     gplkSpectrumMethod=GPLK_SPECTRUM_GLS;
     gplkSpectrumModel.clear(); gplkSpectrumOutput.clear();
@@ -348,7 +350,15 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
     }
     for (i=1;i<argc;i++)
     {
-        if (strcmp(argv[i],"-theme")==0 || strcmp(argv[i],"-palette")==0 ||
+        if (strcmp(argv[i],"-marker-by")==0 || strcmp(argv[i],"-marker-rule")==0) {
+            const std::string option=argv[i];
+            if (i+1>=argc) { fprintf(stderr,"gplk: %s requires a value\n",option.c_str()); return 1; }
+            const std::string value=argv[++i];
+            const bool valid=option=="-marker-by" ? gplkSetMarkerMode(value) : gplkAddMarkerRule(value);
+            if (!valid) { fprintf(stderr,"gplk: invalid %s value '%s'\n",option.c_str(),value.c_str()); return 1; }
+            if (option=="-marker-by") gplkMarkerExplicit=true; else gplkMarkerRulesExplicit=true;
+        }
+        else if (strcmp(argv[i],"-theme")==0 || strcmp(argv[i],"-palette")==0 ||
             strcmp(argv[i],"-noise")==0 || strcmp(argv[i],"-spectrum")==0)
         {
             const char *option = argv[i];
@@ -495,6 +505,8 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
             printf("\t -noise-overlay red|dm|chromatic|total: fitted reconstruction over residuals\n");
             printf("\t -theme dark|light|classic: appearance (default dark; -publish uses light)\n");
             printf("\t -palette ocean|contrast|sunset: series colours\n");
+            printf("\t -marker-by group|single|observatory|FLAG[,FLAG...]: categorical marker families\n");
+            printf("\t -marker-rule 'PATTERN=FAMILY': map subbands to a shared marker family (repeatable)\n");
             printf("\t -noise red|dm|chromatic|total|clean: fitted noise delays / comparison\n");
             printf("\t -spectrum residual|red|dm|chromatic|total|clean: spectrum view\n");
             printf("\t -spectrum-fmin / -spectrum-fmax: frequency bounds in cycles/day\n");
@@ -881,6 +893,15 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                     char value[64];
                     if (fscanf(fin,"%63s",value)==1 && !gplkPaletteExplicit && !gplkSetPalette(value))
                         fprintf(stderr,"gplk: unknown palette '%s'\n",value);
+                }
+                else if (strcasecmp(str,"marker-by")==0 || strcasecmp(str,"marker-rule")==0) {
+                    char value[MAX_FILELEN];
+                    if (fscanf(fin,"%499s",value)==1) {
+                        const bool source=strcasecmp(str,"marker-by")==0;
+                        if ((source && !gplkMarkerExplicit && !gplkSetMarkerMode(value)) ||
+                            (!source && !gplkMarkerRulesExplicit && !gplkAddMarkerRule(value)))
+                            fprintf(stderr,"gplk: invalid %s value '%s'\n",str,value);
+                    }
                 }
                 else if (strcasecmp(str,"pointsize")==0) {
                     float value;
@@ -1295,6 +1316,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
         syncSurface=false;
         gplkResponsiveFonts=menu==3 && graphics!=2 && gplkTheme!=GPLK_CLASSIC;
         if (!colourGroups.valid || int(colourGroups.group.size())!=psr[0].nobs) colourGroups.rebuild(psr[0]);
+        if (colourGroups.categorical()) colourGroups.applyStyleColours();
         if (gplkTheme==GPLK_CLASSIC) {
             iFlagColour=colourGroups.categorical() ? 1 : 0;
             flagN=std::min(100,int(colourGroups.values.size()));
@@ -1308,7 +1330,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
             for (int band=0;band<freqColourNum;++band) {
                 char label[100];
                 std::snprintf(label,sizeof(label),"%.4g - %.4g MHz",minFreqCol[band],maxFreqCol[band]);
-                ui.legend.push_back(GplkFooterItem(label,0,band,freqCol[band],false));
+                ui.legend.push_back(GplkFooterItem(label,0,band,freqCol[band],false,false,freqStyle[band]));
             }
         }
         if (gplkResponsiveFonts) {
@@ -1598,7 +1620,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
 
             if (colourGroups.categorical() || colourGroups.mode=="@single") {
                 colourGroups.groupPositions(count,id);
-                const int groups=colourGroups.categorical() ? colourGroups.values.size() : 1;
+                const int groups=colourGroups.categorical() ? colourGroups.styles.size() : 1;
                 for (int group=0;group<groups;++group) {
                     ncount=0;
                     for (unsigned int position=0;position<colourGroups.plotGroups[group].size();++position) {
@@ -1607,10 +1629,10 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                         yerr1_2[ncount]=yerr1[point]; yerr2_2[ncount]=yerr2[point]; ++ncount;
                     }
                     if (!ncount) continue;
-                    giza_set_colour_index(GplkColourGroups::colour(group));
+                    giza_set_colour_index(colourGroups.categorical() ? colourGroups.styles[group].colour() : GplkColourGroups::colour(0));
                     if (plotErr && (yplot==1 || yplot==2 || (yplot>=GPLK_NOISE_RED && yplot<=GPLK_NOISE_CLEAN)))
                         gplkDrawErrorBars(ncount,x2,yerr1_2,yerr2_2,plotErr==1 ? 1 : 0);
-                    gplkDrawPoints(ncount,x2,y2,publish ? 2+group%12 : 17);
+                    gplkDrawGroupPoints(ncount,x2,y2,colourGroups.categorical() ? colourGroups.styles[group].marker : 17);
                     if (join==1) giza_line_float(ncount,x2,y2);
                 }
             }

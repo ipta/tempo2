@@ -163,6 +163,38 @@ Changing legend pages does not move jump buttons. Observations missing that
 flag get a separate `(missing)` group. Long labels are abbreviated visually;
 their stored identifiers remain unchanged. `Ctrl+I` retains terminal selection.
 
+Categorical flag/observatory groups use colour **and** marker shape. The right
+panel's **Marker by** selector is independent of **Color by**. Its default,
+**Color group**, gives each group a colour/shape combination. Select a flag or
+**Choose flags...** to form marker families from any comma-separated flag list;
+for example `-f,-b` when those flags identify frontend/band and backend. Use
+`@site` to include the observatory. No flag name is assumed to have a particular
+meaning, and frequencies are not rounded into guessed broad bands.
+
+For combined system/subband labels, **Group subbands...** accepts a rule such as
+`ScopeA_BackendX_L_sb*=ScopeA_BackendX_L`. Those subbands share a marker while
+keeping different colours. Patterns are case-sensitive, support `*` and `?`,
+and match the whole marker value; the first matching rule wins. Multiple chosen
+flag values are joined with ` / ` before matching. Add rules with repeated
+clicks; enter `-` to clear them. Settings can also come from the command line:
+
+```sh
+tempo2 -gr gplk -f pulsar.par pulsar.tim -colour -sys -marker-by -f,-b
+tempo2 -gr gplk -f pulsar.par pulsar.tim -colour -sys -marker-by -sys \
+  -marker-rule 'ScopeA_BackendX_L_sb*=ScopeA_BackendX_L' \
+  -marker-rule 'ScopeA_BackendX_S_sb*=ScopeA_BackendX_S'
+```
+
+Setup files accept `marker-by` and repeated `marker-rule PATTERN=FAMILY` lines
+(no spaces in setup-file values). Command-line marker settings take precedence.
+The legend draws the actual colour/marker combinations, splitting a colour group
+into multiple rows if it contains several marker families. Styles remain stable
+when TOAs are reordered, zoomed or deleted; changing the grouping can reassign
+them. Eight marker shapes are available, with up to 224 distinct colours per
+shape; beyond that limit colours repeat with a diagnostic. Large palettes are
+mathematically distinct but nearby shades can still be hard to tell apart.
+Frequency/setup modes retain their explicitly configured symbols.
+
 Dragging an X11 window's corner automatically redraws its contents at the new
 size, including with Giza 1.5. Configure detects the optional X11 development
 headers/library and POSIX threads needed for this support. No mouse movement

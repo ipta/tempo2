@@ -233,6 +233,140 @@ TEST(testGplkGiza, responsiveLayoutAndLargeFlagGroups)
     EXPECT_EQ(colours.mode,"-backend"); // bottom clicks cannot change grouping
 }
 
+// Presentation grouping must work without assuming any PTA flag convention.
+class GplkMarkerTest : public ::testing::Test {
+    GplkTheme theme; GplkPalette palette;
+protected:
+    virtual void SetUp() {
+        theme=gplkTheme; palette=gplkPalette;
+        gplkMarkerMode="@colour"; gplkMarkerRules.clear();
+    }
+    virtual void TearDown() {
+        gplkCloseDevices(); gplkTheme=theme; gplkPalette=palette;
+        gplkMarkerMode="@colour"; gplkMarkerRules.clear();
+    }
+};
+static void markerFlag(observation &o,const char *flag,const char *value) {
+    std::strcpy(o.flagID[o.nFlags],flag); std::strcpy(o.flagVal[o.nFlags],value); ++o.nFlags;
+}
+TEST_F(GplkMarkerTest, backendBandFamiliesAndStableStyles) {
+    std::auto_ptr<pulsar> p(new pulsar()); std::vector<observation> o(5);
+    p->nobs=o.size(); p->obsn=&o[0];
+    for (int i=0;i<5;++i) {
+        char label[64]; std::sprintf(label,"system_%d",i);
+        markerFlag(o[i],"-sys",label);
+        markerFlag(o[i],"-arbitraryFrontend",i<2 ? "L" : "S");
+        markerFlag(o[i],"-arbitraryBackend",i<4 ? "A" : "B");
+    }
+    ASSERT_TRUE(gplkSetMarkerMode("-arbitraryFrontend,-arbitraryBackend"));
+    GplkColourGroups c; c.mode="-sys"; c.rebuild(*p);
+    ASSERT_EQ(c.styles.size(),5u);
+    const GplkGroupStyle a=c.styles[c.style[0]],b=c.styles[c.style[1]],d=c.styles[c.style[2]],e=c.styles[c.style[4]];
+    EXPECT_EQ(a.marker,b.marker); EXPECT_NE(a.colour(),b.colour());
+    EXPECT_NE(a.marker,d.marker); EXPECT_NE(d.marker,e.marker);
+    EXPECT_EQ(a.family,"L / A");
+    // Sorting/reloading the same observations must not reassign appearances.
+    std::swap(o[0],o[4]); GplkColourGroups reordered; reordered.mode="-sys"; reordered.rebuild(*p);
+    EXPECT_EQ(reordered.styles[reordered.style[4]].marker,a.marker);
+    EXPECT_EQ(reordered.styles[reordered.style[4]].colour(),a.colour());
+    const int ids[]={4,0,3}; reordered.groupPositions(3,ids);
+    unsigned int positions=0;
+    for (unsigned int i=0;i<reordered.plotGroups.size();++i) positions+=reordered.plotGroups[i].size();
+    EXPECT_EQ(positions,3u); // points are partitioned once, including zoomed order
+}
+TEST_F(GplkMarkerTest, combinedSystemFlagsAndExplicitSubbandRules) {
+    std::auto_ptr<pulsar> p(new pulsar()); std::vector<observation> o(4);
+    p->nobs=o.size(); p->obsn=&o[0];
+    markerFlag(o[0],"-sys","ScopeA_BackendX_L_sb0");
+    markerFlag(o[1],"-sys","ScopeA_BackendX_L_sb1");
+    markerFlag(o[2],"-sys","ScopeA_BackendX_S_sb0");
+    // Equal/matching frequencies never silently define a broad observing band.
+    o[0].freq=o[1].freq=o[2].freq=o[3].freq=1400;
+    ASSERT_TRUE(gplkSetMarkerMode("-sys"));
+    ASSERT_TRUE(gplkAddMarkerRule("ScopeA_BackendX_L_sb*=ScopeA_BackendX_L"));
+    EXPECT_TRUE(gplkMarkerMatches("*_sb?","ScopeA_BackendX_L_sb1"));
+    EXPECT_FALSE(gplkMarkerMatches("*_sb?","ScopeA_BackendX_L_sb12"));
+    EXPECT_FALSE(gplkMarkerMatches("scopeA*","ScopeA_BackendX_L_sb1"));
+    EXPECT_FALSE(gplkAddMarkerRule("missing-equals"));
+    EXPECT_FALSE(gplkAddMarkerRule("=empty")); EXPECT_FALSE(gplkSetMarkerMode("-f,,subband"));
+    GplkColourGroups c; c.mode="-sys"; c.rebuild(*p);
+    EXPECT_EQ(c.styles[c.style[0]].marker,c.styles[c.style[1]].marker);
+    EXPECT_NE(c.styles[c.style[0]].colour(),c.styles[c.style[1]].colour());
+    EXPECT_NE(c.styles[c.style[0]].marker,c.styles[c.style[2]].marker);
+    EXPECT_EQ(c.styles[c.style[3]].family,"(missing -sys)");
+    GplkUiState ui; ui.rebuild(*p,c); ASSERT_EQ(ui.legend.size(),4u);
+    for (unsigned int i=0;i<c.styles.size();++i) {
+        EXPECT_EQ(ui.legend[i].marker,c.styles[i].marker);
+        EXPECT_EQ(ui.legend[i].colour,c.styles[i].colour());
+    }
+    // A broad colour group spanning several backends has separate legend rows.
+    c.mode="@site"; c.rebuild(*p); ui.rebuild(*p,c);
+    EXPECT_EQ(c.values.size(),1u); EXPECT_EQ(ui.legend.size(),3u);
+    EXPECT_EQ(ui.legend[0].colour,ui.legend[1].colour);
+    EXPECT_NE(ui.legend[0].marker,ui.legend[1].marker);
+    EXPECT_NE(ui.legend[0].label.find(" | "),std::string::npos);
+}
+TEST_F(GplkMarkerTest, uniqueLargeGroupCombinationsAndThemeColours) {
+    std::auto_ptr<pulsar> p(new pulsar()); std::vector<observation> o(151);
+    p->nobs=o.size(); p->obsn=&o[0];
+    for (int i=0;i<151;++i) {
+        char name[32]; std::sprintf(name,"group_%03d",i); markerFlag(o[i],"-arbitrary",name);
+    }
+    GplkColourGroups c; c.mode="-arbitrary"; c.rebuild(*p);
+    std::set<std::pair<int,int> > pairs;
+    for (unsigned int i=0;i<c.styles.size();++i) pairs.insert(std::make_pair(c.styles[i].colour(),c.styles[i].marker));
+    EXPECT_EQ(pairs.size(),c.styles.size());
+    ASSERT_TRUE(gplkOpenDevice("/null",1,1));
+    // Also stress 224 subbands sharing one marker, including all palette variants.
+    c.styles.resize(224);
+    for (int i=0;i<224;++i) c.styles[i].colourOrdinal=i;
+    for (int theme=0;theme<2;++theme) for (int palette=0;palette<3;++palette) {
+        gplkTheme=static_cast<GplkTheme>(theme); gplkPalette=static_cast<GplkPalette>(palette);
+        gplkApplyTheme(); c.applyStyleColours(); std::set<unsigned int> rgb;
+        for (int i=0;i<224;++i) {
+            double r,g,b; giza_get_colour_representation(32+i,&r,&g,&b);
+            EXPECT_GE(r,0); EXPECT_LE(r,1); EXPECT_GE(g,0); EXPECT_LE(g,1); EXPECT_GE(b,0); EXPECT_LE(b,1);
+            rgb.insert((int(r*255+.5)<<16)|(int(g*255+.5)<<8)|int(b*255+.5));
+        }
+        EXPECT_EQ(rgb.size(),224u);
+    }
+}
+
+TEST_F(GplkMarkerTest, markerDropdownPreservesColourGroupsAndFitFlags) {
+    std::auto_ptr<pulsar> p(new pulsar()); std::vector<observation> o(2);
+    p->nobs=o.size(); p->obsn=&o[0]; p->nJumps=1; p->fitJump[1]=1;
+    markerFlag(o[0],"-sys","subband0"); markerFlag(o[1],"-sys","subband1");
+    markerFlag(o[0],"-backend","shared"); markerFlag(o[1],"-backend","shared");
+    GplkColourGroups c; c.mode="-sys"; c.rebuild(*p); GplkUiState ui;
+    ASSERT_TRUE(gplkOpenDevice("testGplkMarkerControls.svg/svg",1,1)); gplkSetFont(1);
+    gplkLayout.update(1200,900,1);
+    const GplkRect selector=gplkColourSelector(1); bool grow=false; char key='A';
+    ASSERT_TRUE(gplkHandleUi((selector.left+selector.right)/2,(selector.bottom+selector.top)/2,key,*p,c,ui,grow));
+    EXPECT_TRUE(ui.dropdown); EXPECT_EQ(ui.dropdownKind,1);
+    const int selected=std::find(c.markerChoices.begin(),c.markerChoices.end(),"-backend")-c.markerChoices.begin();
+    ASSERT_LT(selected,int(c.markerChoices.size()));
+    const int rows=gplkDropdownRows(1); ui.dropdownPage=selected/rows;
+    const int n=std::min(rows,int(c.markerChoices.size())-ui.dropdownPage*rows);
+    const GplkRect box=gplkDropdownRect(n+(int(c.markerChoices.size())>rows ? 1 : 0),1);
+    key='A';
+    ASSERT_TRUE(gplkHandleUi((box.left+box.right)/2,box.top-(selected%rows+.5f)*24/gplkLayout.height,key,*p,c,ui,grow));
+    EXPECT_FALSE(ui.dropdown); EXPECT_TRUE(grow); EXPECT_EQ(gplkMarkerMode,"-backend");
+    EXPECT_EQ(c.mode,"-sys"); EXPECT_EQ(c.values.size(),2u); EXPECT_EQ(p->fitJump[1],1);
+    EXPECT_EQ(c.styles[c.style[0]].marker,c.styles[c.style[1]].marker);
+    EXPECT_NE(c.styles[c.style[0]].colour(),c.styles[c.style[1]].colour());
+    giza_set_viewport(0,1,0,1); giza_set_window(0,1,0,1); giza_set_character_height(1);
+    const std::string label=gplkFitLegendLabel("long_backend_band_and_subband_identifier",.15f);
+    EXPECT_NE(label.find("..."),std::string::npos);
+    EXPECT_LE(gplkLiteralText(0,0,label,false),.15f);
+    const float mx=.1f,my=.1f;
+    giza_begin_buffer(); gplkDrawGroupPoints(1,&mx,&my,-8);
+    float height; int buffering;
+    giza_get_character_height_float(&height); giza_get_buffering(&buffering);
+    EXPECT_TRUE(near(height,1)); EXPECT_NE(buffering,0);
+    giza_end_buffer();
+    gplkCloseDevices(); std::remove("testGplkMarkerControls.svg");
+}
+
 TEST(testGplkGiza, fixedInstrumentCorrectionsAndJumpLabels)
 {
     std::auto_ptr<pulsar> p(new pulsar());

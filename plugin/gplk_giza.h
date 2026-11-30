@@ -633,4 +633,37 @@ static bool gplkReadEvent(float *x,float *y,char *key)
     return ok;
 }
 
+/** Small in-window text prompt shared by spectra and grouping controls. */
+static bool gplkTextPrompt(const char *prompt,std::string &value) {
+    const std::size_t maxInput=499;
+    float vx0,vx1,vy0,vy1,wx0,wx1,wy0,wy1,width,height;
+    giza_get_viewport_float(GIZA_UNITS_NORMALIZED,&vx0,&vx1,&vy0,&vy1);
+    giza_get_window_float(&wx0,&wx1,&wy0,&wy1);
+    giza_get_paper_size_float(GIZA_UNITS_PIXELS,&width,&height);
+    std::string input;
+    bool accepted=false;
+    giza_save();
+    while (true) {
+        giza_set_viewport_float(0,1,0,1); giza_set_window_float(0,1,0,1);
+        giza_begin_buffer();
+        giza_set_colour_index(0); giza_set_fill(GIZA_FILL_SOLID);
+        giza_rectangle_float(.005f,.995f,0,90/height);
+        giza_set_colour_index(1); giza_set_character_height_float(.85f*600/height);
+        gplkLiteralText(.015f,66/height,prompt);
+        gplkLiteralText(.015f,44/height,"Enter: apply | Esc: cancel");
+        const int count=std::max(8,int(width/8)-4);
+        const std::string visible=input.size()>unsigned(count) ? "..."+input.substr(input.size()-count) : input;
+        gplkLiteralText(.015f,17/height,visible+"|");
+        giza_end_buffer();
+        float x=0,y=0; char key=0;
+        if (!gplkReadEvent(&x,&y,&key) || key==27 || key==0) break;
+        if (key==13 || key==10) { accepted=!input.empty(); break; }
+        if ((key==8 || key==127) && !input.empty()) input.erase(input.size()-1);
+        else if (key>=32 && key<=126 && input.size()<maxInput) input+=key;
+    }
+    giza_restore(); giza_set_viewport_float(vx0,vx1,vy0,vy1); giza_set_window_float(wx0,wx1,wy0,wy1);
+    if (accepted) value=input;
+    return accepted;
+}
+
 #endif
