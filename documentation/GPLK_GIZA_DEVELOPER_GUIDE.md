@@ -13,14 +13,16 @@ Paths below are relative to the repository root.
 | --- | --- |
 | `plugin/gplk_plug.C` | Plugin entry point, argument/setup parsing, fitting, plot arrays, event loop and legacy commands. Start with `graphicalInterface`, `doPlot`, `setPlot`, `setLabel`, `drawMenu3_2` and `checkMenu3`. |
 | `plugin/gplk_giza.h` | Device setup, themes, palettes, residual/overlay drawing, viewport conversion and cursor input. |
+| `plugin/gplk_x11_resize.h` | Optional X11 resize observer, idle-input wakeups and per-device thread/connection cleanup. All Giza calls stay on the main thread. |
 | `plugin/gplk_ui.h` | Bottom jump buttons, right-hand color panel/dropdown, dynamic color-group cache and literal identifiers. |
+| `plugin/gplk_group_style.h` | Dataset-independent marker sources/rules, family matching, marker repertoire and palette-derived categorical colours. |
 | `plugin/gplk_jumps.h` | Concise selector labels, fixed instrumental-correction convention, fit-policy enforcement and guarded toggling. |
 | `plugin/gplk_noise.h` | Read-only access to reconstructed noise signals, availability checks and uncertainties, all in seconds. |
 | `plugin/gplk_overlays.h` | Explicit overlay context, solar-angle geometry, current-unit Shapiro/noise overlays and noise-overlay cycling. |
 | `plugin/gplk_spectrum.h` | Spectrum sample/result types, numerical calculation (`gplkComputeSpectrum`) and device/UI integration (`gplkShowSpectrum`). |
 | `plugin/gplk_spectrum_native.h` | Native TEMPO2 WLS/Cholesky adapters, fit-span filtering, stable row/uncertainty/index ordering. |
-| `tests/testGplkGiza.C` | Headless renderer integration, noise units/availability, and spectral regression tests. |
-| `autoconf.boot/giza.m4` | Native API link probe and `GIZA_CFLAGS` / `GIZA_LIBS`. |
+| `tests/testGplkGiza.C` | Headless renderer integration, noise units/availability, spectral regression and opt-in X11 resize tests. |
+| `autoconf.boot/giza.m4` | Native API and optional X11/thread link probes; Giza and resize compiler/linker flags. |
 | `bootstrap`, `plugin/plugin_lists/giza.plugins`, `plugin/Makefile.am` | Generate and select the Giza plugin target independently of PGPLOT. |
 | `README.md` | User-facing build instructions, options and scientific interpretation. |
 
@@ -167,12 +169,36 @@ their existing geometry.
 
 `GplkColourGroups::rebuild` discovers flags and assigns observation IDs to dynamic
 groups, including missing values. Rebuild after replacing observations; display
-positions are separately mapped through the current `id[]` array. `groupPositions`
-partitions points once per frame so drawing costs O(TOAs + groups), rather than
-rescanning every observation for each flag value. Each group draws its bars and
-points once; no frequency pass precedes categorical coloring. Scratch arrays
-and conversion vectors reuse their allocations. Setup rules retain their legacy
-overplot semantics. Color indices cycle through 2..12 for larger category sets.
+positions are separately mapped through the current `id[]` array. Marker sources
+are arbitrary user-selected flags (including comma-separated tuples and `@site`),
+not a hard-coded list of backend/receiver aliases. First-match glob rules map
+subbands to explicit broad marker families. Missing flags stay identifiable;
+never infer physical bands from rounded TOA frequency or guess PTA semantics.
+
+Categorical styles partition `(colour-group value, marker-family value)` pairs.
+Sort family names and pair keys before assigning the eight symbols and palette
+slots, so reordering observations does not change styles. `styles[style[obs]]`
+owns each TOA's appearance; `group[obs]` still owns its original colour category.
+The legend uses those same styles and expands groups spanning multiple families.
+`groupPositions` partitions points once per frame so drawing costs O(TOAs +
+styles), rather than rescanning every observation for each value. Each style
+draws its bars and points once; no frequency pass precedes categorical coloring.
+Scratch arrays and conversion vectors reuse their allocations. Setup/frequency
+rules retain their configured symbols and legacy overplot semantics.
+
+Categorical colour slots 32..255 avoid dedicated UI/overlay slots 256+. Giza 1.5
+has a finite colour table: do not assume arbitrary indices above its range work.
+`applyStyleColours` starts from the selected palette, extends it with theme-aware
+hue variations and removes quantized RGB duplicates. Reuse colour slots across
+different symbols, but avoid duplicate `(colour, symbol)` pairs until 224 styles
+share one symbol; emit a diagnostic on exhaustion. Palette/theme changes update
+the actual RGB values, not the family assignments. Tests exercise 151 groups,
+224 colours, all modern palette/theme pairs and TOA reordering.
+
+`gplkTextPrompt` is shared native input for spectrum and marker configuration.
+The marker dropdown pages independently of the colour dropdown and the legend.
+Adding/changing marker flags or rules requires rebuilding the style cache; it
+must never alter flags, jump fit selection, residuals or the timing model.
 Flag values are labels, not Giza math strings: `gplkLiteralText` preserves literal
 underscores, braces, carets and backslashes in identifiers. Ellipsis changes
 only the displayed label.
@@ -180,13 +206,21 @@ only the displayed label.
 current viewport/window; Giza's world-unit text-length conversion is incorrect
 in some builds and can place the rest of a literal identifier off-screen.
 
-`gplkReadEvent` is the idle main/spectrum input path. A motion callback opts into
-resize notifications on newer Giza X11 drivers. These drivers return synthetic
-`r`, so compare surface dimensions before/after input and return a redraw-only
-event (key zero) when size changed. Never let this event reach lowercase `r`'s
-reload/refit command. Shift+R explicitly redraws on older Giza drivers; tested
-Giza 1.5 lacks automatic notification. Synchronize old-driver surface geometry
-with `giza_change_page` on initial display/resize. File devices also need an
+`gplkReadEvent` is the idle main/spectrum input path. When configure detects
+X11 and POSIX threads, `gplk_x11_resize.h` observes `ConfigureNotify` on a separate
+X connection. A temporary process-unique title identifies only our own windows;
+the visible title is restored to `gplk`. Initialize Xlib threading before opening
+Giza. The observer never calls Giza or touches pulsar data. It coalesces resize
+events and wakes idle `giza_band` with reserved Ctrl+Space (key zero), including
+on Giza 1.5. Main-thread input acknowledges the new size and updates paper
+metadata before `giza_change_page` recreates the surface. Never synthesize `r`:
+it reloads/refits. Wrap device closes with `gplkCloseDevice(s)` so the observer
+is detached/stopped before windows close or the plugin unloads. Child spectrum
+closure must preserve the parent's observer.
+
+Other backends retain Giza's motion-callback notification when available:
+compare dimensions before/after input to translate driver-generated resize `r`
+into key zero. Shift+R remains an explicit redraw fallback. File devices need an
 initial synchronization before the first drawn frame: otherwise requested
 paper dimensions can differ from the actual surface and clip the jump row.
 Do not advance file pages again during ordinary frame redraws.
@@ -377,7 +411,11 @@ it when invoking the matching built `./tempo2`. Check the reported plugin path
 so tests do not accidentally load an older installed build.
 
 The tests exercise headless SVG output, coordinates, noise data access and
-the spectrum's independent numerical reference. They do not replace a desktop
+the spectrum's independent numerical reference. On an X11 desktop, also run
+`GPLK_TEST_X11_RESIZE=1 timeout 30s tests/testGplkGiza --gtest_filter='*x11Resize*'`.
+This resizes its own main/child windows without moving the pointer or sending
+input, and checks paper dimensions, plot bounds and observer cleanup/reopening.
+Automated checks do not replace a desktop
 check of mouse input, window resizing or controls. For rendering changes,
 inspect dark/light outputs with dense residuals, bins, selections and a model
 curve together. For scientific changes, add focused numerical tests.

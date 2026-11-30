@@ -224,36 +224,6 @@ static GplkRect gplkSpectrumButton(int i,float height) {
     return GplkRect(column*.25f+.008f,(column+1)*.25f-.008f,
                    1-(32+row*30)/height,1-(8+row*30)/height);
 }
-static bool gplkSpectrumPrompt(const char *prompt,std::string &value) {
-    float vx0,vx1,vy0,vy1,wx0,wx1,wy0,wy1,width,height;
-    giza_get_viewport_float(GIZA_UNITS_NORMALIZED,&vx0,&vx1,&vy0,&vy1);
-    giza_get_window_float(&wx0,&wx1,&wy0,&wy1);
-    giza_get_paper_size_float(GIZA_UNITS_PIXELS,&width,&height);
-    std::string input;
-    bool accepted=false;
-    giza_save();
-    while (true) {
-        giza_set_viewport_float(0,1,0,1); giza_set_window_float(0,1,0,1);
-        giza_begin_buffer();
-        giza_set_colour_index(0); giza_set_fill(GIZA_FILL_SOLID);
-        giza_rectangle_float(.005f,.995f,0,90/height);
-        giza_set_colour_index(1); giza_set_character_height_float(.85f*600/height);
-        gplkLiteralText(.015f,66/height,prompt);
-        gplkLiteralText(.015f,44/height,"Enter: apply | Esc: cancel");
-        const int count=std::max(8,int(width/8)-4);
-        const std::string visible=input.size()>unsigned(count) ? "..."+input.substr(input.size()-count) : input;
-        gplkLiteralText(.015f,17/height,visible+"|");
-        giza_end_buffer();
-        float x=0,y=0; char key=0;
-        if (!gplkReadEvent(&x,&y,&key) || key==27 || key==0) break;
-        if (key==13 || key==10) { accepted=!input.empty(); break; }
-        if ((key==8 || key==127) && !input.empty()) input.erase(input.size()-1);
-        else if (key>=32 && key<=126 && input.size()<MAX_FILELEN-1) input+=key;
-    }
-    giza_restore(); giza_set_viewport_float(vx0,vx1,vy0,vy1); giza_set_window_float(wx0,wx1,wy0,wy1);
-    if (accepted) value=input;
-    return accepted;
-}
 
 /** Independent Giza child window. Methods call native numerical APIs only;
  * opening/changing a diagnostic never refits or reorders live observations. */
@@ -362,14 +332,14 @@ static bool gplkShowSpectrum(const pulsar &p,int mode,const char *device,bool ha
         if (key=='z' || button==4) { zoom=!zoom; continue; }
         if (key=='s' || button==6) {
             std::string path;
-            if (gplkSpectrumPrompt("Save full spectrum to a new file",path)) {
+            if (gplkTextPrompt("Save full spectrum to a new file",path)) {
                 if (gplkWriteSpectrum(result,method,mode,path,status)) status="Saved "+path;
             }
             continue;
         }
         if (button==3 || key=='m') {
             std::string candidate;
-            if (gplkSpectrumPrompt("Covariance model file",candidate)) {
+            if (gplkTextPrompt("Covariance model file",candidate)) {
                 if (method==GPLK_SPECTRUM_CHOLESKY) {
                     GplkSpectrum trial; GplkSpectrumView trialView;
                     if (gplkBuildSpectrum(p,mode,method,candidate,trial,status) && trialView.initialize(trial)) {
@@ -401,7 +371,7 @@ static bool gplkShowSpectrum(const pulsar &p,int mode,const char *device,bool ha
             zoom=false;
         }
     }
-    giza_close_device(); gplkResponsiveFonts=parentResponsiveFonts;
+    gplkCloseDevice(); gplkResponsiveFonts=parentResponsiveFonts;
     if (previous>0) giza_select_device(previous);
     return true;
 }

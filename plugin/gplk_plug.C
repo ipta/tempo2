@@ -284,6 +284,8 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
     gplkPalette = GPLK_OCEAN;
     gplkThemeExplicit = gplkPaletteExplicit = false;
     gplkPointScale=1.3f;
+    gplkMarkerMode="@colour"; gplkMarkerRules.clear();
+    gplkMarkerExplicit=gplkMarkerRulesExplicit=false;
     gplkSpectrumMin=gplkSpectrumMax=0;
     gplkSpectrumMethod=GPLK_SPECTRUM_GLS;
     gplkSpectrumModel.clear(); gplkSpectrumOutput.clear();
@@ -348,7 +350,15 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
     }
     for (i=1;i<argc;i++)
     {
-        if (strcmp(argv[i],"-theme")==0 || strcmp(argv[i],"-palette")==0 ||
+        if (strcmp(argv[i],"-marker-by")==0 || strcmp(argv[i],"-marker-rule")==0) {
+            const std::string option=argv[i];
+            if (i+1>=argc) { fprintf(stderr,"gplk: %s requires a value\n",option.c_str()); return 1; }
+            const std::string value=argv[++i];
+            const bool valid=option=="-marker-by" ? gplkSetMarkerMode(value) : gplkAddMarkerRule(value);
+            if (!valid) { fprintf(stderr,"gplk: invalid %s value '%s'\n",option.c_str(),value.c_str()); return 1; }
+            if (option=="-marker-by") gplkMarkerExplicit=true; else gplkMarkerRulesExplicit=true;
+        }
+        else if (strcmp(argv[i],"-theme")==0 || strcmp(argv[i],"-palette")==0 ||
             strcmp(argv[i],"-noise")==0 || strcmp(argv[i],"-spectrum")==0)
         {
             const char *option = argv[i];
@@ -495,6 +505,8 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
             printf("\t -noise-overlay red|dm|chromatic|total: fitted reconstruction over residuals\n");
             printf("\t -theme dark|light|classic: appearance (default dark; -publish uses light)\n");
             printf("\t -palette ocean|contrast|sunset: series colours\n");
+            printf("\t -marker-by group|single|observatory|FLAG[,FLAG...]: categorical marker families\n");
+            printf("\t -marker-rule 'PATTERN=FAMILY': map subbands to a shared marker family (repeatable)\n");
             printf("\t -noise red|dm|chromatic|total|clean: fitted noise delays / comparison\n");
             printf("\t -spectrum residual|red|dm|chromatic|total|clean: spectrum view\n");
             printf("\t -spectrum-fmin / -spectrum-fmax: frequency bounds in cycles/day\n");
@@ -881,6 +893,15 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                     char value[64];
                     if (fscanf(fin,"%63s",value)==1 && !gplkPaletteExplicit && !gplkSetPalette(value))
                         fprintf(stderr,"gplk: unknown palette '%s'\n",value);
+                }
+                else if (strcasecmp(str,"marker-by")==0 || strcasecmp(str,"marker-rule")==0) {
+                    char value[MAX_FILELEN];
+                    if (fscanf(fin,"%499s",value)==1) {
+                        const bool source=strcasecmp(str,"marker-by")==0;
+                        if ((source && !gplkMarkerExplicit && !gplkSetMarkerMode(value)) ||
+                            (!source && !gplkMarkerRulesExplicit && !gplkAddMarkerRule(value)))
+                            fprintf(stderr,"gplk: invalid %s value '%s'\n",str,value);
+                    }
                 }
                 else if (strcasecmp(str,"pointsize")==0) {
                     float value;
@@ -1295,6 +1316,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
         syncSurface=false;
         gplkResponsiveFonts=menu==3 && graphics!=2 && gplkTheme!=GPLK_CLASSIC;
         if (!colourGroups.valid || int(colourGroups.group.size())!=psr[0].nobs) colourGroups.rebuild(psr[0]);
+        if (colourGroups.categorical()) colourGroups.applyStyleColours();
         if (gplkTheme==GPLK_CLASSIC) {
             iFlagColour=colourGroups.categorical() ? 1 : 0;
             flagN=std::min(100,int(colourGroups.values.size()));
@@ -1308,7 +1330,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
             for (int band=0;band<freqColourNum;++band) {
                 char label[100];
                 std::snprintf(label,sizeof(label),"%.4g - %.4g MHz",minFreqCol[band],maxFreqCol[band]);
-                ui.legend.push_back(GplkFooterItem(label,0,band,freqCol[band],false));
+                ui.legend.push_back(GplkFooterItem(label,0,band,freqCol[band],false,false,freqStyle[band]));
             }
         }
         if (gplkResponsiveFonts) {
@@ -1598,7 +1620,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
 
             if (colourGroups.categorical() || colourGroups.mode=="@single") {
                 colourGroups.groupPositions(count,id);
-                const int groups=colourGroups.categorical() ? colourGroups.values.size() : 1;
+                const int groups=colourGroups.categorical() ? colourGroups.styles.size() : 1;
                 for (int group=0;group<groups;++group) {
                     ncount=0;
                     for (unsigned int position=0;position<colourGroups.plotGroups[group].size();++position) {
@@ -1607,10 +1629,10 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                         yerr1_2[ncount]=yerr1[point]; yerr2_2[ncount]=yerr2[point]; ++ncount;
                     }
                     if (!ncount) continue;
-                    giza_set_colour_index(GplkColourGroups::colour(group));
+                    giza_set_colour_index(colourGroups.categorical() ? colourGroups.styles[group].colour() : GplkColourGroups::colour(0));
                     if (plotErr && (yplot==1 || yplot==2 || (yplot>=GPLK_NOISE_RED && yplot<=GPLK_NOISE_CLEAN)))
                         gplkDrawErrorBars(ncount,x2,yerr1_2,yerr2_2,plotErr==1 ? 1 : 0);
-                    gplkDrawPoints(ncount,x2,y2,publish ? 2+group%12 : 17);
+                    gplkDrawGroupPoints(ncount,x2,y2,colourGroups.categorical() ? colourGroups.styles[group].marker : 17);
                     if (join==1) giza_line_float(ncount,x2,y2);
                 }
             }
@@ -1713,7 +1735,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
         giza_set_colour_index(1);
         if (giza_device_has_cursor() && graphics!=2)
         {
-            if (!gplkReadEvent(&mouseX,&mouseY,&key)) { giza_close_devices(); return; }
+            if (!gplkReadEvent(&mouseX,&mouseY,&key)) { gplkCloseDevices(); return; }
             if (key==0 || key=='R') syncSurface=true;
             if (gplkResponsiveFonts) {
                 const float nx=gplkLayout.plot.left+(mouseX-plotx1)/(plotx2-plotx1)*(gplkLayout.plot.right-gplkLayout.plot.left);
@@ -2155,7 +2177,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                 else if (key=='m') /* Measure */
                 {
                     float mouseX2,mouseY2;
-                    if (!gplkReadBand(GIZA_BAND_LINE,0,mouseX,mouseY,&mouseX2,&mouseY2,&key)) { giza_close_devices(); return; }
+                    if (!gplkReadBand(GIZA_BAND_LINE,0,mouseX,mouseY,&mouseX2,&mouseY2,&key)) { gplkCloseDevices(); return; }
                     printf("Measure x = %.3g days\t y = %.3g\t gradient = %.3g\n",mouseX2-mouseX,mouseY2-mouseY,(mouseY2-mouseY)/(mouseX2-mouseX));
                 }
                 else if (key=='M') /* Toggle removing mean */
@@ -2560,7 +2582,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                 }
                 else if (key==24) /* cntr-X -- set X-scale */
                 {      
-                    if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mouseX,&mouseY,&key)) { giza_close_devices(); return; }
+                    if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mouseX,&mouseY,&key)) { gplkCloseDevices(); return; }
                     setZoomX1 = 0; setZoomX2 = 0; setZoomY1 = 0; setZoomY2 =0;
                     if (key=='1') xplot=1; // Prefit residuals	     
                     if (key=='2') xplot=2; // Postfit residuals      
@@ -2579,7 +2601,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                 }
                 else if (key==25) /* cntr-Y -- set Y-scale */
                 {      
-                    if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mouseX,&mouseY,&key)) { giza_close_devices(); return; }
+                    if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mouseX,&mouseY,&key)) { gplkCloseDevices(); return; }
                     setZoomX1 = 0; setZoomX2 = 0; setZoomY1 = 0; setZoomY2 =0;
                     if (key=='1') yplot=1;  // Prefit residuals	     
                     if (key=='2') yplot=2;  // Postfit residuals          
@@ -2619,7 +2641,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                     setZoomY2 = 0;
                 }
                 else if (key=='g') {  /* Change graphics device */
-                    giza_close_devices();
+                    gplkCloseDevices();
                     if (!gplkOpenDevice("?", 1, 1)) return;
 
                     gplkSetAspect(aspect);
@@ -2633,7 +2655,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                             giza_label(xstr,ystr,psr[0].name);
                             gplkDrawPoints(count,x,y,16);
                             if (plotErr==1) gplkDrawErrorBars(count,x,yerr1,yerr2,1);
-                            giza_close_devices();
+                            gplkCloseDevices();
                             if (!gplkOpenDevice("/xw", 1, 1)) return;
                             giza_stop_prompting(); */
                 }
@@ -2644,7 +2666,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                     printf("Enter fontsize (e.g. 1) ");
                     scanf("%f",&fontSize);
                     getchar(); // Apparently gcc doesn't flush stdin with fflush(stdin)
-                    giza_close_devices();
+                    gplkCloseDevices();
                     if (!gplkOpenDevice("/xw", nx, ny)) return;
                     giza_stop_prompting();
                     graphics=-1;
@@ -2763,10 +2785,10 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                     printf("Use left button to select regions\n");
                     printf("Click right button to finish\n");
                     do {
-                        if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mx1,&my1,&key2)) { giza_close_devices(); return; }
+                        if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mx1,&my1,&key2)) { gplkCloseDevices(); return; }
                         if (key2!='X')
                         {
-                            if (!gplkReadBand(GIZA_BAND_VERTLINES,0,mx1,my1,&mx2,&my2,&key2)) { giza_close_devices(); return; }
+                            if (!gplkReadBand(GIZA_BAND_VERTLINES,0,mx1,my1,&mx2,&my2,&key2)) { gplkCloseDevices(); return; }
                             rx1[nregion] = (float)(mx1+centreEpoch);
                             rx2[nregion] = (float)(mx2+centreEpoch);
                             fx[0] = mx1;
@@ -2922,7 +2944,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                 }
                 else if (key=='z') /* Define zoom using mouse */
                 {
-                    if (!gplkReadBand(GIZA_BAND_RECTANGLE,0,mouseX,mouseY,&mouseX2,&mouseY2,&key)) { giza_close_devices(); return; }
+                    if (!gplkReadBand(GIZA_BAND_RECTANGLE,0,mouseX,mouseY,&mouseX2,&mouseY2,&key)) { gplkCloseDevices(); return; }
                     setZoomX1 = 1; setZoomX2 = 1; setZoomY1 = 1; setZoomY2 = 1;
                     zoom=1;
                     zoomX1 = TKretMin_f(mouseX,mouseX2);
@@ -2955,7 +2977,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                     else if (menu==2) 
                     {
                         menu=3;
-                        giza_close_devices();
+                        gplkCloseDevices();
                         if (!gplkOpenDevice("/xw", 1, 1)) return;
                         gplkSetAspect(aspect);
 		    
@@ -2970,7 +2992,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
                 }
                 else if (key=='Z') //delete points in a region selected by mouse
                 {
-                    if (!gplkReadBand(GIZA_BAND_RECTANGLE,0,mouseX,mouseY,&mouseX2,&mouseY2,&key)) { giza_close_devices(); return; }
+                    if (!gplkReadBand(GIZA_BAND_RECTANGLE,0,mouseX,mouseY,&mouseX2,&mouseY2,&key)) { gplkCloseDevices(); return; }
                     delX1 = TKretMin_f(mouseX,mouseX2);
                     delX2 = TKretMax_f(mouseX,mouseX2);
                     delY1 = TKretMin_f(mouseY,mouseY2);
@@ -3000,7 +3022,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
         if (graphics==1) graphics=2;
         else if (graphics==2)
         {
-            giza_close_devices();
+            gplkCloseDevices();
             if (!gplkOpenDevice("/xw", 1, 1)) return;
             gplkSetAspect(aspect);
 		    
@@ -3013,7 +3035,7 @@ void doPlot(pulsar *psr,int npsr,char *gr,double unitFlag, char parFile[][MAX_FI
         }
     } while (exitFlag==0);
 
-    giza_close_devices();
+    gplkCloseDevices();
     delete[] id;
 }
 
@@ -3800,8 +3822,8 @@ void checkMenu3(pulsar *psr,float mx,float my,int button,int fitFlag,int setZoom
     {
         float mouse_x1,mouse_x2,mouse_y1,mouse_y2;
         char key;
-        if (!gplkReadBand(GIZA_BAND_CROSSHAIR,0,0,0,&mouse_x1,&mouse_y1,&key)) { giza_close_devices(); return; }
-        if (!gplkReadBand(GIZA_BAND_LINE,0,mouse_x1,mouse_y1,&mouse_x2,&mouse_y2,&key)) { giza_close_devices(); return; }
+        if (!gplkReadBand(GIZA_BAND_CROSSHAIR,0,0,0,&mouse_x1,&mouse_y1,&key)) { gplkCloseDevices(); return; }
+        if (!gplkReadBand(GIZA_BAND_LINE,0,mouse_x1,mouse_y1,&mouse_x2,&mouse_y2,&key)) { gplkCloseDevices(); return; }
         printf("Measure x = %.3g days\t y = %.3g\t gradient = %.3g\n",mouse_x2-mouse_x1,mouse_y2-mouse_y1,(mouse_y2-mouse_y1)/(mouse_x2-mouse_x1));
     }
     else if (mouseX==3 && mouseY==0)
@@ -3817,7 +3839,7 @@ void checkMenu3(pulsar *psr,float mx,float my,int button,int fitFlag,int setZoom
     }
     else if (mouseX==1 && mouseY==1)
     {
-        giza_close_devices();
+        gplkCloseDevices();
         if (!gplkOpenDevice("/ps", 1, 1)) return;
         gplkSetAspect(aspect);
 		    
@@ -3938,7 +3960,7 @@ void drawMenu(pulsar *psr, float plotx1,float plotx2,float ploty1,float ploty2,i
 
         printf("Have %f %f %f %f %f %f %f\n",x1,x2,x3,x4,xscale,plotx1,plotx2);
         printf("Scales = %f %f\n",xscale2,yscale2);
-        if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mx,&my,&key)) { giza_close_devices(); return; }
+        if (!gplkReadBand(GIZA_BAND_NONE,0,0,0,&mx,&my,&key)) { gplkCloseDevices(); return; }
         printf("Have %f %f\n",mx,my); */
     if (menu==1)
     {
