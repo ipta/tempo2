@@ -284,6 +284,11 @@ AC_MSG_NOTICE(Global linking flags are $LDFLAGS)
 # User warnings
 if test X$have_giza = Xyes; then
     AC_MSG_NOTICE([gplk: native Giza backend ($GIZA_CFLAGS $GIZA_LIBS)])
+    AS_IF([test "x$have_gplk_x11_resize" = xyes], [
+        AC_MSG_NOTICE([gplk: automatic X11 resize support enabled])
+    ], [
+        AC_MSG_NOTICE([gplk: automatic X11 resize support unavailable or disabled; R redraw remains available])
+    ])
 else
     AC_MSG_NOTICE([gplk: native Giza was not found or was disabled - gplk will not be compiled])
 fi

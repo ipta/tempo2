@@ -101,7 +101,7 @@ getPeriod_LDADD = libtempo2pred.la
 
 
 # Specify to include the T2runtime in distributions
-EXTRA_DIST = T2runtime $(xtra_dist_sources) documentation extract_enums.sh
+EXTRA_DIST = T2runtime $(xtra_dist_sources) documentation extract_enums.sh autoconf.boot/giza.m4
 
 
 # This clears out any CVS files that might get in our distribution

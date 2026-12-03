@@ -410,6 +410,40 @@ For a local uninstalled plugin, `TEMPO2_PLUG_PATH="$PWD/plugin/.libs"` selects
 it when invoking the matching built `./tempo2`. Check the reported plugin path
 so tests do not accidentally load an older installed build.
 
+Giza is an optional dependency: auto-detection must skip an absent/incompatible
+native API without changing the core's `CPPFLAGS`, `LIBS` or legacy PGPLOT
+selection. `--with-giza[=PREFIX]` instead makes an unavailable API a configure
+error. Probe representative newer calls (motion callbacks, rounded rectangles,
+alpha colours, point batching and buffering queries), not only device opening.
+Both the plugin and `testGplkGiza` must remain under `HAVE_GIZA`.
+
+The resize observer has its own `--enable/disable-gplk-x11-resize` switch
+(default auto). Missing X11 headers/library, threads, `poll`, or `clock_gettime`
+must disable only the observer. An explicit enable request fails early instead.
+Use `GPLK_X11_CFLAGS/LIBS`, then pkg-config `x11`, then `X_CFLAGS/X_LIBS` found
+by the existing platform checks. Preserve `PTHREAD_CFLAGS` during linking as
+well as compilation: on some platforms this is where `-pthread` lives. Probe
+`librt` if the clock function is not in libc. Export successful flags only via
+`GPLK_RESIZE_CFLAGS/LIBS` to gplk and its tests; restore core flags after probes.
+Do not include X11/thread headers unless `HAVE_GPLK_X11_RESIZE` is defined.
+
+Run the standalone dependency-policy regression before changing these checks:
+
+```sh
+sh tests/testGplkConfigure.sh
+```
+
+It uses controlled static fixtures and the normal Autoconf/C/C++/ar tools,
+without needing installed Giza, X11, Fortran or a running display. Cases cover
+absent/incomplete/disabled Giza, optional and required resize dependencies,
+custom X11 paths, thread link flags and the realtime-library fallback. It also
+checks that core flags are restored on successful and failed probes. This is
+opt-in, so ordinary `make check` does not acquire an Autoconf prerequisite.
+Real builds must additionally exercise `make plugins` with Giza unavailable,
+and gplk/renderer tests against a real Giza with resize enabled and disabled.
+Inspect core/plugin linkage and a `make dist` archive created with Giza disabled:
+that archive must still contain all gplk sources, helper headers and tests.
+
 The tests exercise headless SVG output, coordinates, noise data access and
 the spectrum's independent numerical reference. On an X11 desktop, also run
 `GPLK_TEST_X11_RESIZE=1 timeout 30s tests/testGplkGiza --gtest_filter='*x11Resize*'`.

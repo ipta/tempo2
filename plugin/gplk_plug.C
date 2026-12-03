@@ -283,7 +283,7 @@ extern "C" int graphicalInterface(int argc,char *argv[],pulsar *psr,int *npsr)
     gplkTheme = GPLK_DARK;
     gplkPalette = GPLK_OCEAN;
     gplkThemeExplicit = gplkPaletteExplicit = false;
-    gplkPointScale=1.3f;
+    gplkPointScale=0.8f;
     gplkMarkerMode="@colour"; gplkMarkerRules.clear();
     gplkMarkerExplicit=gplkMarkerRulesExplicit=false;
     gplkSpectrumMin=gplkSpectrumMax=0;

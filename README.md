@@ -99,7 +99,18 @@ Build and run `gplk` in six steps:
 
 Giza is auto-detected by default; `--without-giza` disables `gplk`. For custom
 library layouts or static linking, provide `GIZA_CFLAGS` and `GIZA_LIBS`.
-Only `libgiza` is needed for `gplk`; missing PGPLOT does not disable it.
+An absent or incompatible Giza skips both gplk and its renderer tests during
+default configuration. Explicit `--with-giza` requests fail early instead.
+Giza's Cairo/font dependencies must also be linkable; no PGPLOT compatibility
+library is used by gplk. Missing PGPLOT does not disable it.
+
+Automatic X11 resizing is a separate optional feature. Missing X11 development
+files, POSIX threads or clock support disables only that observer; gplk still
+builds, with `R` available to redraw. Use `--disable-gplk-x11-resize` to omit it,
+or `--enable-gplk-x11-resize` to require it. Configure uses `pkg-config x11` and
+platform X paths; `GPLK_X11_CFLAGS` and `GPLK_X11_LIBS` override those defaults.
+All Giza/X11/thread flags stay on gplk and its tests, not the TEMPO2 core or
+unrelated plugins. Interactive devices still require an appropriate Giza driver.
 The original PGPLOT plugin is separately available as `plk`. The native Giza
 implementation is named `gplk` in plugin filenames, build/install targets,
 window titles, messages, helper APIs and tests. Its settings use

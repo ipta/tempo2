@@ -1,7 +1,18 @@
 To build this software you need these packages:
 
-Debian: autoconf automake libtool liblapack libblas libX11 gcc gfortran g++ libz gawk libltdl-dev
+Debian: autoconf automake libtool liblapack libblas gcc gfortran g++ libz gawk libltdl-dev
 Optional libfftw3 cfitsio pgplot5 libgsl libdgemm (or libcxml) libatlas
-The gplk plugin requires native Giza (libgiza and giza.h). Other plotting plugins still use PGPLOT.
+Optional gplk: native Giza (libgiza and giza.h, with its Cairo/font dependencies).
+If Giza is absent or incompatible, default configuration skips gplk and its tests.
+--without-giza explicitly skips it; --with-giza[=PREFIX] explicitly requires it.
+Other plotting plugins still use PGPLOT, independently of gplk.
+
+Optional automatic gplk resizing: X11 development headers/library (libx11-dev on
+Debian), POSIX threads, poll and clock_gettime (librt on older systems). These
+are checked separately and never added to the TEMPO2 core's compile/link flags.
+gplk still builds if these are unavailable; use R to redraw after resizing.
+--disable-gplk-x11-resize skips the observer, while --enable-gplk-x11-resize
+explicitly requires it. Nonstandard paths can be supplied through
+GPLK_X11_CFLAGS and GPLK_X11_LIBS; pkg-config x11 and platform X paths are also used.
 
 
