@@ -129,6 +129,7 @@ fi
 LT_LIB_DLLOAD
 
 SWIN_LIB_PGPLOT
+TEMPO2_LIB_GIZA
 SWIN_LIB_FFTW
 SWIN_LIB_CFITSIO
 
@@ -281,6 +282,17 @@ AC_MSG_NOTICE(Global linking flags are $LDFLAGS)
 
 
 # User warnings
+if test X$have_giza = Xyes; then
+    AC_MSG_NOTICE([gplk: native Giza backend ($GIZA_CFLAGS $GIZA_LIBS)])
+    AS_IF([test "x$have_gplk_x11_resize" = xyes], [
+        AC_MSG_NOTICE([gplk: automatic X11 resize support enabled])
+    ], [
+        AC_MSG_NOTICE([gplk: automatic X11 resize support unavailable or disabled; R redraw remains available])
+    ])
+else
+    AC_MSG_NOTICE([gplk: native Giza was not found or was disabled - gplk will not be compiled])
+fi
+
 if test X$have_pgplot != Xyes; then
     AC_MSG_NOTICE(Plugins: PGPLOT was not detected - plugins requiring pgplot will not be compiled) 
 else
