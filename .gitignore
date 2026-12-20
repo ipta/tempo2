@@ -56,3 +56,4 @@ t2help.h
 convertxt
 *.egg-info
 python/t2pred/dist
+build
