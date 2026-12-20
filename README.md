@@ -3,9 +3,9 @@ Git INSTALLATION README
 
 0. Contents
 	1. What this package is    
-	2. Quick Guide    
-	3. Requirements    
-	4. Detailed instalation guide    
+	2. Quick Guide (Autotools)    
+	3. Quick Guide (CMake)    
+	4. Requirements    
 	5. Plugins    
 	6. Changes from old makefile    
 	7. Installation troubleshooting    
@@ -29,8 +29,8 @@ http://www.atnf.csiro.au/research/pulsar/tempo2/
 or use PSRSOFT to install tempo2:
 http://www.pulsarastronomy.net/wiki/Software/PSRSoft
 
-2. Quick Guide
----------------
+2. Quick Guide (Autotools)
+--------------------------
 Bootstrap the build system:
 
     ./bootstrap
@@ -57,7 +57,47 @@ You will probably want to build the default plugins (plk, etc). Do this with:
 
 And you're done.
 
-3. Requirements
+3. Quick Guide (CMake)
+----------------------
+Tempo2 also ships a CMake build system (CMake 3.16 or newer) as an
+alternative to the autotools build. It builds the same libraries, the
+`tempo2` and `getPeriod` executables, the default plugins and the test
+suite.
+
+Setup the tempo2 runtime dir as above, then configure, build and install:
+
+    export TEMPO2=/usr/share/tempo2/
+    cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/your/install/path
+    cmake --build build -j
+    cmake --install build
+
+Run the tests with:
+
+    ctest --test-dir build --output-on-failure
+
+Optional dependencies (LAPACK, BLAS, OpenMP, GSL, FFTW3, CFITSIO, PGPLOT,
+CALCEPH, QD) are detected automatically; plugins whose dependencies are
+found are built from the same lists in `./plugin/plugin_lists/`.
+
+Useful CMake options:
+
+ - `-DTEMPO2_BUILD_PLUGINS=OFF` to skip building plugins.
+ - `-DTEMPO2_BUILD_TESTS=OFF` to skip building the tests.
+ - `-DTEMPO2_INSTALL_RUNTIME=ON` to also install the `T2runtime` data
+   files (to `<prefix>/share/tempo2` by default, override with
+   `-DTEMPO2_RUNTIME_INSTALL_DIR=/some/path`).
+ - `-DTEMPO2_PLUGIN_INSTALL_DIR=/some/path` to set where plugins are
+   installed. By default this is `$TEMPO2/plugins` if `TEMPO2` is set in
+   the environment at configure time, otherwise
+   `<prefix>/share/tempo2/plugins`.
+ - `-DTEMPO2_ENABLE_LAPACK=OFF`, `-DTEMPO2_ENABLE_BLAS=OFF`,
+   `-DTEMPO2_ENABLE_OPENMP=OFF`, `-DTEMPO2_ENABLE_FLOAT128=ON` (uses
+   `__float128`/quadmath instead of `long double`), or
+   `-DTEMPO2_ENABLE_DEFAULT_QRFIT=OFF` to toggle individual features.
+ - `-DTEMPO2_TEST_RUNTIME=/path/to/T2runtime` to point the tests at a
+   specific runtime directory.
+
+4. Requirements
 ---------------
 Tempo2 requires the following:
 
